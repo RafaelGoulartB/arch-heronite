@@ -1,0 +1,62 @@
+name: Publish Arch repository
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17,47 * * * *'
+
+permissions:
+  contents: read
+concurrency: arch-pages
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    outputs:
+      publish: ${{ steps.check.outputs.publish }}
+    steps:
+      - name: Check the latest stable release
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api repos/RafaelGoulartB/Heronite/releases/latest --jq .tag_name)
+          [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          current=$(curl -fsSL --retry 2 https://rafaelgoulartb.github.io/arch-heronite/version || true)
+          if [[ $tag != "$current" || $GITHUB_EVENT_NAME == workflow_dispatch ]]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "TAG=$tag" >> "$GITHUB_ENV"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.check.outputs.publish == 'true'
+        with:
+          persist-credentials: false
+      - name: Verify upstream package
+        if: steps.check.outputs.publish == 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y minisign
+          bash fetch.sh "$TAG"
+      - name: Sign package and database
+        if: steps.check.outputs.publish == 'true'
+        env:
+          ARCH_SIGNING_KEY: ${{ secrets.ARCH_SIGNING_KEY }}
+        run: |
+          printf '%s\n' "$ARCH_SIGNING_KEY" | docker run --rm -i -v "$PWD:/repo" -w /repo archlinux:base bash sign.sh
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        if: steps.check.outputs.publish == 'true'
+        with:
+          path: public
+  deploy:
+    needs: build
+    if: needs.build.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        id: pages
