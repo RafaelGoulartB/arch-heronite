@@ -5,7 +5,7 @@ tag=$1
 pkg="heronite-${tag#v}-1-x86_64.pkg.tar.zst"
 url="https://github.com/RafaelGoulartB/Heronite/releases/download/$tag/$pkg"
 mkdir -p public/x86_64
-cp heronite.asc public/
+cp heronite.asc install.sh public/
 echo "$tag" > public/version
 cd public/x86_64
 curl -fsSL --retry 3 -o "$pkg" "$url"
