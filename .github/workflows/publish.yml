@@ -14,6 +14,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     outputs:
       publish: ${{ steps.check.outputs.publish }}
+      tag: ${{ steps.check.outputs.tag }}
     steps:
       - name: Check the latest stable release
         id: check
@@ -25,6 +26,7 @@ jobs:
           current=$(curl -fsSL --retry 2 https://rafaelgoulartb.github.io/arch-heronite/version || true)
           if [[ $tag != "$current" || $GITHUB_EVENT_NAME == workflow_dispatch ]]; then
             echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "tag=$tag" >> "$GITHUB_OUTPUT"
             echo "TAG=$tag" >> "$GITHUB_ENV"
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -60,3 +62,22 @@ jobs:
     steps:
       - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         id: pages
+
+  record:
+    needs: [build, deploy]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Record the published release
+        env:
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          echo "$TAG" > version
+          git add version
+          git diff --cached --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Publish Heronite $TAG for Arch Linux"
+          git push origin HEAD:main
